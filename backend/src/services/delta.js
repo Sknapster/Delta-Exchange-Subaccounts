@@ -72,6 +72,15 @@ const closePosition = (creds, body) =>
 const getOrder = (creds, orderId) =>
   deltaRequest({ ...creds, method: 'GET', path: `/v2/orders/${orderId}` });
 
+// Active (working / open) orders for an account.
+const getOpenOrders = (creds, params) =>
+  deltaRequest({
+    ...creds,
+    method: 'GET',
+    path: '/v2/orders',
+    params: { states: 'open,pending', page_size: 100, ...(params || {}) },
+  });
+
 const getOrdersHistory = (creds, params) =>
   deltaRequest({ ...creds, method: 'GET', path: '/v2/orders/history', params });
 
@@ -90,6 +99,7 @@ module.exports = {
   cancelOrder,
   closePosition,
   getOrder,
+  getOpenOrders,
   getOrdersHistory,
   getWalletTransactions,
   getProductsPublic,

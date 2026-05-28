@@ -41,14 +41,15 @@ Endpoints (all under `/api`, all except `/auth/*` require `Authorization: Bearer
 | GET | `/accounts` | List slots (no secrets) |
 | PUT | `/accounts/:id` | Save API key/secret for a slot |
 | GET | `/products` | Cached Delta product list (powers the symbol picker) |
-| GET | `/dashboard` | Aggregated P&L + per-account summary |
+| GET | `/dashboard` | Aggregated P&L + per-account summary (positions trimmed) |
 | GET | `/positions/:accountId` | Raw open positions |
 | POST | `/positions/:accountId/close` | Close a position |
+| GET | `/orders/:accountId` | List active (working) orders |
 | POST | `/orders/:accountId` | Place an order (entry or exit via `reduce_only`) |
-| DELETE | `/orders/:accountId/:orderId` | Cancel order |
+| DELETE | `/orders/:accountId/:orderId` | Cancel order (`product_id` required as query/body) |
 | POST | `/trailing/:accountId` | Submit a trailing stop-loss order to Delta and track it |
 | GET | `/trailing` | List your tracked trailing orders (open / fired / cancelled) |
-| GET | `/history` | Filled orders + realized P&L per account, plus total |
+| GET | `/history` | Filled orders + realized P&L per account, plus 30-day daily series |
 | POST | `/devices` | Register Expo push token |
 | DELETE | `/devices` | Unregister Expo push token |
 
@@ -73,10 +74,10 @@ npm start
 
 Tabs:
 
-- **Dashboard** — total unrealized P&L (color-coded) + per-account cards. Live mark prices stream over the public WebSocket; PnL number refreshes every 10s.
-- **Positions** — list per account; live mark price next to each position; close position; set trailing SL (delegated to Delta).
-- **Trade** — searchable product picker (powered by `/api/products`), BUY/SELL toggle, market/limit, live mark price preview.
-- **History** — total realized P&L plus per-account list of recent filled orders (trailing SL fills tagged).
+- **Dashboard** — total unrealized P&L (color-coded). Live mark prices stream over the public WebSocket; per-position PnL is recomputed on-device using `(mark - entry) * size * contract_value` (linear) or `size * cv * (1/entry - 1/mark)` (inverse). Server PnL is the fallback and refreshes every 10s.
+- **Positions** — per-account list with live mark price + percent move from entry, on-device live PnL, LONG/SHORT badge, close button, trailing-SL input.
+- **Trade** — searchable product picker (`/api/products`), BUY/SELL toggle, market/limit, live mark preview. **Open-orders panel** below the form lists working orders for the selected account with one-tap cancel.
+- **History** — total realized P&L over the last 30 days as a green/red bar chart (per-account mini-charts too) plus the recent filled-orders list (trailing-SL fills tagged).
 - **Settings** — manage API keys per slot, theme (System/Light/Dark), sign out.
 
 ### Live prices

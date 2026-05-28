@@ -18,7 +18,15 @@ function summarizePositions(payload) {
   if (!payload || payload._placeholder) {
     return { unrealized_pnl: 0, position_count: 0, positions: [], placeholder: true };
   }
-  const positions = (payload.result || []).filter((p) => Number(p.size) !== 0);
+  const positions = (payload.result || [])
+    .filter((p) => Number(p.size) !== 0)
+    .map((p) => ({
+      product_id: p.product_id,
+      product_symbol: p.product_symbol,
+      size: p.size,
+      entry_price: p.entry_price,
+      unrealized_pnl: p.unrealized_pnl,
+    }));
   const unrealized = positions.reduce(
     (sum, p) => sum + Number(p.unrealized_pnl || 0),
     0
