@@ -39,7 +39,9 @@ Endpoints (all under `/api`, all except `/auth/*` require `Authorization: Bearer
 | POST | `/auth/register` | Register + auto-create 3 account slots (Main, Sub 1, Sub 2) |
 | POST | `/auth/login` | Login, returns JWT |
 | GET | `/accounts` | List slots (no secrets) |
-| PUT | `/accounts/:id` | Save API key/secret for a slot |
+| POST | `/accounts` | Add a new account slot (`{label, api_key?, api_secret?}`) |
+| PUT | `/accounts/:id` | Save API key/secret/label for a slot |
+| DELETE | `/accounts/:id` | Remove a slot (refuses to delete the last one) |
 | GET | `/products` | Cached Delta product list (powers the symbol picker) |
 | GET | `/candles/:symbol` | 24h hourly closes for the position sparkline (5 min cache) |
 | GET | `/dashboard` | Aggregated P&L + balance / available / margin per account |
@@ -90,7 +92,7 @@ Tabs:
 - **History** — segmented control with two views:
   - **Trades** — total realized P&L over 30 days as a green/red bar chart (per-account mini-charts too) plus the recent filled-orders list (trailing-SL fills tagged).
   - **Alerts** — every trailing stop you've set, with state badge (`WATCHING` / `FIRED` / `CANCELLED`), fire timestamp, and fire price.
-- **Settings** — manage API keys per slot, theme (System/Light/Dark), sign out.
+- **Settings** — manage API keys, **rename, add, or delete account slots** (Delta supports a main + 2 sub-accounts but you can add as many slots as you like — useful if you also have algo bots, share access with a partner, etc.), theme (System/Light/Dark), sign out.
 
 ### Live prices
 
@@ -116,6 +118,9 @@ table; invalidated tokens (returned as `DeviceNotRegistered` by Expo) are pruned
 - API keys are placeholders by default. The backend's Delta client returns a
   `_placeholder` response for unconfigured accounts so the UI renders cleanly. Once
   you save real API keys in **Settings**, calls hit Delta Exchange.
+- Registration auto-creates 3 default slots (Main / Sub 1 / Sub 2) so the original
+  spec works out of the box. Use Settings → **+ Add** to add more, or **Delete** to
+  remove ones you don't use. The WS user stream auto-reconciles within 60s.
 - Trailing stop loss: this app only submits the order with `trail_amount`. Delta
   Exchange handles the trail server-side, exactly like in the Delta app. The
   authenticated WS notifies us within ~1s of fill; the 60s poll is a safety net.
