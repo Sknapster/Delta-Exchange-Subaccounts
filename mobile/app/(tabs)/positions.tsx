@@ -4,6 +4,8 @@ import { useTheme } from '../../src/context/ThemeContext';
 import { api } from '../../src/api/client';
 import { Button, Card, Input, PnLText, Row } from '../../src/components/ui';
 import { useLivePrices } from '../../src/hooks/useLivePrices';
+import { useProducts } from '../../src/hooks/useProducts';
+import { computeLivePnL, pctMove } from '../../src/utils/pnl';
 
 type Account = { id: number; label: string; configured: boolean };
 type Position = {
@@ -20,6 +22,8 @@ export default function PositionsScreen() {
   const [byAccount, setByAccount] = useState<Record<number, Position[]>>({});
   const [trail, setTrail] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
+
+  const products = useProducts();
 
   const allSymbols = useMemo(() => {
     const set = new Set<string>();
@@ -102,7 +106,9 @@ export default function PositionsScreen() {
     <ScrollView
       style={{ backgroundColor: theme.bg }}
       contentContainerStyle={{ padding: 16, gap: 12 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} tintColor={theme.text} />}>
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={load} tintColor={theme.text} />
+      }>
       {accounts.map((a) => {
         const positions = byAccount[a.id] ?? [];
         return (
@@ -117,7 +123,15 @@ export default function PositionsScreen() {
             ) : (
               positions.map((p) => {
                 const key = `${a.id}-${p.product_id}`;
+                const product = products[p.product_id];
                 const live = p.product_symbol ? livePrices[p.product_symbol] : undefined;
+                const serverPnl = Number(p.unrealized_pnl) || 0;
+                const livePnl = computeLivePnL(p, product, live, serverPnl);
+                const entry = Number(p.entry_price);
+                const pct = live != null ? pctMove(entry, live) : 0;
+                const sizeNum = Number(p.size);
+                const dir = sizeNum >= 0 ? 'LONG' : 'SHORT';
+                const dirColor = sizeNum >= 0 ? theme.profit : theme.loss;
                 return (
                   <View
                     key={key}
@@ -129,17 +143,37 @@ export default function PositionsScreen() {
                       gap: 8,
                     }}>
                     <Row>
-                      <Text style={{ color: theme.text, fontWeight: '600' }}>
-                        {p.product_symbol ?? `#${p.product_id}`}
-                      </Text>
-                      <PnLText value={Number(p.unrealized_pnl)} />
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ color: theme.text, fontWeight: '600' }}>
+                          {p.product_symbol ?? `#${p.product_id}`}
+                        </Text>
+                        <View
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 4,
+                            backgroundColor: dirColor + '22',
+                          }}>
+                          <Text style={{ color: dirColor, fontSize: 11, fontWeight: '700' }}>
+                            {dir}
+                          </Text>
+                        </View>
+                      </View>
+                      <PnLText value={livePnl} />
                     </Row>
                     <Row>
                       <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                        Size {p.size} @ {p.entry_price}
+                        {Math.abs(sizeNum)} @ {entry}
                       </Text>
-                      <Text style={{ color: theme.text, fontSize: 12, fontWeight: '600' }}>
-                        {live != null ? `Mark ${live.toLocaleString()}` : ''}
+                      <Text
+                        style={{
+                          color: live != null ? (pct >= 0 ? theme.profit : theme.loss) : theme.textMuted,
+                          fontSize: 12,
+                          fontWeight: '600',
+                        }}>
+                        {live != null
+                          ? `${live.toLocaleString()}  ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`
+                          : '—'}
                       </Text>
                     </Row>
                     <Row style={{ gap: 8 }}>

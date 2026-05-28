@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useTheme } from '../../src/context/ThemeContext';
 import { api } from '../../src/api/client';
 import { Card, PnLText, Row } from '../../src/components/ui';
+import { BarChart, Bar } from '../../src/components/BarChart';
 
 type FilledOrder = {
   id: number;
@@ -23,12 +24,14 @@ type AccountHistory = {
   configured: boolean;
   realized_pnl: number;
   orders: FilledOrder[];
+  daily?: Bar[];
   placeholder?: boolean;
 };
 
 type HistoryResponse = {
   accounts: AccountHistory[];
   total_realized: number;
+  daily?: Bar[];
 };
 
 function fmtTs(iso?: string) {
@@ -47,7 +50,14 @@ export default function HistoryScreen() {
     setRefreshing(true);
     try {
       const r = await api.get('/api/history');
-      setData(r.data);
+      // Server returns daily as [{date, pnl}], BarChart wants [{date, value}].
+      const map = (arr?: { date: string; pnl: number }[]) =>
+        (arr ?? []).map((d) => ({ date: d.date, value: d.pnl }));
+      setData({
+        ...r.data,
+        daily: map(r.data?.daily),
+        accounts: (r.data?.accounts ?? []).map((a: any) => ({ ...a, daily: map(a.daily) })),
+      });
     } catch {
       /* ignore */
     } finally {
@@ -67,8 +77,13 @@ export default function HistoryScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={load} tintColor={theme.text} />
       }>
       <Card>
-        <Text style={{ color: theme.textMuted, fontSize: 13 }}>Total realized P&L</Text>
+        <Text style={{ color: theme.textMuted, fontSize: 13 }}>Total realized P&L (30d)</Text>
         <PnLText value={data?.total_realized ?? 0} size={32} />
+        {data?.daily && data.daily.length > 0 && (
+          <View style={{ marginTop: 12 }}>
+            <BarChart data={data.daily} height={120} />
+          </View>
+        )}
       </Card>
 
       {(data?.accounts ?? []).map((a) => (
@@ -77,6 +92,11 @@ export default function HistoryScreen() {
             <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>{a.label}</Text>
             <PnLText value={a.realized_pnl} />
           </Row>
+          {a.daily && a.daily.length > 0 && a.configured && (
+            <View style={{ marginTop: 10 }}>
+              <BarChart data={a.daily} height={70} showLabels={false} />
+            </View>
+          )}
           {!a.configured ? (
             <Text style={{ color: theme.textMuted, marginTop: 8 }}>
               Add API keys in Settings.
