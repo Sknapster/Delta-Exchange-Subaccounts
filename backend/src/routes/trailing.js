@@ -77,15 +77,16 @@ router.post('/:accountId', async (req, res, next) => {
   }
 });
 
-// List the current user's tracked trailing-SL orders (any state).
+// List the current user's tracked trailing-SL orders, including fired_price for
+// the alerts feed.
 router.get('/', (req, res) => {
   const rows = db
     .prepare(
       `SELECT id, account_id, delta_order_id, product_id, product_symbol,
-              trail_amount, state, created_at, fired_at
+              trail_amount, state, created_at, fired_at, fired_price
          FROM trailing_orders
         WHERE user_id = ?
-        ORDER BY created_at DESC
+        ORDER BY COALESCE(fired_at, created_at) DESC
         LIMIT 100`
     )
     .all(req.user.id);

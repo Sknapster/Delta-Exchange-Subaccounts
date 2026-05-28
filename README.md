@@ -41,25 +41,35 @@ Endpoints (all under `/api`, all except `/auth/*` require `Authorization: Bearer
 | GET | `/accounts` | List slots (no secrets) |
 | PUT | `/accounts/:id` | Save API key/secret for a slot |
 | GET | `/products` | Cached Delta product list (powers the symbol picker) |
-| GET | `/dashboard` | Aggregated P&L + per-account summary (positions trimmed) |
+| GET | `/candles/:symbol` | 24h hourly closes for the position sparkline (5 min cache) |
+| GET | `/dashboard` | Aggregated P&L + balance / available / margin per account |
 | GET | `/positions/:accountId` | Raw open positions |
 | POST | `/positions/:accountId/close` | Close a position |
 | GET | `/orders/:accountId` | List active (working) orders |
-| POST | `/orders/:accountId` | Place an order (entry or exit via `reduce_only`) |
+| POST | `/orders/:accountId` | Place an order (supports `reduce_only`, `stop_order_type`, `stop_price`, `trail_amount`) |
 | DELETE | `/orders/:accountId/:orderId` | Cancel order (`product_id` required as query/body) |
 | POST | `/trailing/:accountId` | Submit a trailing stop-loss order to Delta and track it |
-| GET | `/trailing` | List your tracked trailing orders (open / fired / cancelled) |
+| GET | `/trailing` | Trailing orders for the alerts feed (state, fired_at, fired_price) |
 | GET | `/history` | Filled orders + realized P&L per account, plus 30-day daily series |
+| GET | `/leverage/:accountId/:productId` | Get current leverage for a product |
+| POST | `/leverage/:accountId/:productId` | Set leverage for a product (body `{leverage}`) |
 | POST | `/devices` | Register Expo push token |
 | DELETE | `/devices` | Unregister Expo push token |
 
-### Background fill detector
+### Real-time fill detection
 
-When you submit a trailing SL via `/api/trailing/:accountId`, the order is recorded in
-`trailing_orders`. A background loop (`services/fillDetector.js`, every 20s) calls
-`GET /v2/orders/{id}` on Delta for each `open` row. If the state moves to
-`filled`/`closed` it sends an Expo push notification to all devices for that user and
-marks the row `fired`. Cancelled/rejected/expired moves the row to `cancelled`.
+When a trailing SL is submitted via `/api/trailing/:accountId`, the order is recorded
+in `trailing_orders`. Two systems watch it:
+
+1. **Authenticated WebSocket** (`services/deltaUserStream.js`) — opens one connection
+   per configured account to `wss://socket.india.delta.exchange`, signs an `auth`
+   payload (HMAC of `'GET' + timestamp + '/live'`), and subscribes to the `orders`
+   channel. When the channel emits a `filled`/`closed` event for one of our tracked
+   orders, the row is marked `fired` (with `fired_price`) and an Expo push goes out
+   immediately. Reconnects with exponential backoff up to 30s; pings every 25s.
+2. **Polling safety net** (`services/fillDetector.js`, every 60s) — walks any rows
+   still `open` and checks `GET /v2/orders/{id}`. Catches anything the WS missed
+   while reconnecting.
 
 ## Mobile
 
@@ -74,10 +84,12 @@ npm start
 
 Tabs:
 
-- **Dashboard** — total unrealized P&L (color-coded). Live mark prices stream over the public WebSocket; per-position PnL is recomputed on-device using `(mark - entry) * size * contract_value` (linear) or `size * cv * (1/entry - 1/mark)` (inverse). Server PnL is the fallback and refreshes every 10s.
-- **Positions** — per-account list with live mark price + percent move from entry, on-device live PnL, LONG/SHORT badge, close button, trailing-SL input.
-- **Trade** — searchable product picker (`/api/products`), BUY/SELL toggle, market/limit, live mark preview. **Open-orders panel** below the form lists working orders for the selected account with one-tap cancel.
-- **History** — total realized P&L over the last 30 days as a green/red bar chart (per-account mini-charts too) plus the recent filled-orders list (trailing-SL fills tagged).
+- **Dashboard** — live total unrealized P&L (on-device recompute using mark price + product `contract_value`); per-account cards show **Available / Position margin / Order margin** plus per-position live mark prices.
+- **Positions** — every position card carries a live mark, percent move from entry, on-device live PnL, LONG/SHORT badge, **a 24h sparkline**, and a tappable **leverage pill** that opens a sheet with presets (1×–100×) and a free-form input.
+- **Trade** — searchable product picker (`/api/products`), BUY/SELL, market/limit, **Stop type picker (None / Take Profit / Stop Loss)** with a stop-price input, **Reduce-only toggle** for exit orders, and an open-orders panel below the form with one-tap cancel.
+- **History** — segmented control with two views:
+  - **Trades** — total realized P&L over 30 days as a green/red bar chart (per-account mini-charts too) plus the recent filled-orders list (trailing-SL fills tagged).
+  - **Alerts** — every trailing stop you've set, with state badge (`WATCHING` / `FIRED` / `CANCELLED`), fire timestamp, and fire price.
 - **Settings** — manage API keys per slot, theme (System/Light/Dark), sign out.
 
 ### Live prices
@@ -105,8 +117,8 @@ table; invalidated tokens (returned as `DeviceNotRegistered` by Expo) are pruned
   `_placeholder` response for unconfigured accounts so the UI renders cleanly. Once
   you save real API keys in **Settings**, calls hit Delta Exchange.
 - Trailing stop loss: this app only submits the order with `trail_amount`. Delta
-  Exchange handles the trail server-side, exactly like in the Delta app. We poll the
-  order's state every 20s server-side so we can push-notify when it fires.
+  Exchange handles the trail server-side, exactly like in the Delta app. The
+  authenticated WS notifies us within ~1s of fill; the 60s poll is a safety net.
 - Switch base URL in `backend/.env` between `https://api.delta.exchange` (global) and
   `https://api.india.delta.exchange` (India). Update `expo.extra.deltaWsUrl` in
   `mobile/app.json` to the matching WebSocket if you change region.

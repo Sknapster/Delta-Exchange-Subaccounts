@@ -12,6 +12,19 @@ function sign({ method, path, query = '', body = '', timestamp, secret }) {
   return crypto.createHmac('sha256', secret).update(message).digest('hex');
 }
 
+/**
+ * Build the authentication payload Delta's WebSocket expects.
+ * Signature payload: 'GET' + timestamp + '/live'
+ */
+function wsAuthPayload(apiKey, apiSecret) {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const signature = crypto
+    .createHmac('sha256', apiSecret)
+    .update('GET' + timestamp + '/live')
+    .digest('hex');
+  return { 'api-key': apiKey, signature, timestamp };
+}
+
 async function deltaRequest({ apiKey, apiSecret, method, path, params, data, isPublic = false }) {
   if (!isPublic && (!apiKey || !apiSecret)) {
     // Placeholder mode: return a clearly-tagged stub so the UI can render.
@@ -87,12 +100,36 @@ const getOrdersHistory = (creds, params) =>
 const getWalletTransactions = (creds, params) =>
   deltaRequest({ ...creds, method: 'GET', path: '/v2/wallet/transactions', params });
 
+const setLeverage = (creds, productId, leverage) =>
+  deltaRequest({
+    ...creds,
+    method: 'POST',
+    path: `/v2/products/${productId}/orders/leverage`,
+    data: { leverage: String(leverage) },
+  });
+
+const getLeverage = (creds, productId) =>
+  deltaRequest({
+    ...creds,
+    method: 'GET',
+    path: `/v2/products/${productId}/orders/leverage`,
+  });
+
 // Public helpers (no API key needed)
 const getProductsPublic = () =>
   deltaRequest({ method: 'GET', path: '/v2/products', isPublic: true });
 
+const getCandlesPublic = ({ symbol, resolution, start, end }) =>
+  deltaRequest({
+    method: 'GET',
+    path: '/v2/history/candles',
+    params: { symbol, resolution, start, end },
+    isPublic: true,
+  });
+
 module.exports = {
   deltaRequest,
+  wsAuthPayload,
   getPositions,
   getWallet,
   placeOrder,
@@ -102,5 +139,8 @@ module.exports = {
   getOpenOrders,
   getOrdersHistory,
   getWalletTransactions,
+  setLeverage,
+  getLeverage,
   getProductsPublic,
+  getCandlesPublic,
 };

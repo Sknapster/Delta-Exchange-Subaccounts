@@ -7,6 +7,7 @@ import { ProductPicker, Product } from '../../src/components/ProductPicker';
 import { useLivePrices } from '../../src/hooks/useLivePrices';
 
 type Account = { id: number; label: string; configured: boolean };
+type StopType = 'none' | 'take_profit_order' | 'stop_loss_order';
 type OpenOrder = {
   id: number;
   product_id: number;
@@ -31,6 +32,9 @@ export default function TradeScreen() {
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [orderType, setOrderType] = useState<'market_order' | 'limit_order'>('market_order');
   const [limitPrice, setLimitPrice] = useState('');
+  const [stopType, setStopType] = useState<StopType>('none');
+  const [stopPrice, setStopPrice] = useState('');
+  const [reduceOnly, setReduceOnly] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [openOrders, setOpenOrders] = useState<OpenOrder[]>([]);
   const [cancellingId, setCancellingId] = useState<number | null>(null);
@@ -73,6 +77,11 @@ export default function TradeScreen() {
   async function submit() {
     if (!accountId) return Alert.alert('Select an account');
     if (!product || !size) return Alert.alert('Pick a product and enter size');
+    if (stopType !== 'none' && !stopPrice)
+      return Alert.alert('Stop price required for TP / SL orders');
+    if (orderType === 'limit_order' && !limitPrice)
+      return Alert.alert('Limit price required for limit orders');
+
     setSubmitting(true);
     try {
       const body: any = {
@@ -83,10 +92,16 @@ export default function TradeScreen() {
         order_type: orderType,
       };
       if (orderType === 'limit_order') body.limit_price = limitPrice;
+      if (stopType !== 'none') {
+        body.stop_order_type = stopType;
+        body.stop_price = stopPrice;
+      }
+      if (reduceOnly) body.reduce_only = true;
       await api.post(`/api/orders/${accountId}`, body);
       Alert.alert('Order placed', `${side.toUpperCase()} ${size} ${product.symbol}`);
       setSize('');
       setLimitPrice('');
+      setStopPrice('');
       loadOpenOrders(accountId);
     } catch (e: any) {
       Alert.alert('Order failed', e.message);
@@ -107,6 +122,42 @@ export default function TradeScreen() {
       setCancellingId(null);
     }
   }
+
+  const Toggle = ({
+    on,
+    onPress,
+    label,
+  }: {
+    on: boolean;
+    onPress: () => void;
+    label: string;
+  }) => (
+    <Pressable
+      onPress={onPress}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 8,
+        backgroundColor: on ? theme.accent + '22' : theme.surfaceAlt,
+        borderColor: on ? theme.accent : 'transparent',
+        borderWidth: 1,
+      }}>
+      <View
+        style={{
+          width: 14,
+          height: 14,
+          borderRadius: 4,
+          borderWidth: 1.5,
+          borderColor: on ? theme.accent : theme.textMuted,
+          backgroundColor: on ? theme.accent : 'transparent',
+        }}
+      />
+      <Text style={{ color: theme.text, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
 
   return (
     <ScrollView
@@ -201,6 +252,32 @@ export default function TradeScreen() {
           ))}
         </Row>
 
+        <Text style={{ color: theme.textMuted, marginTop: 14, marginBottom: 8 }}>Stop type</Text>
+        <Row style={{ gap: 8 }}>
+          {(
+            [
+              { v: 'none', label: 'None' },
+              { v: 'take_profit_order', label: 'Take Profit' },
+              { v: 'stop_loss_order', label: 'Stop Loss' },
+            ] as { v: StopType; label: string }[]
+          ).map((s) => (
+            <Pressable
+              key={s.v}
+              onPress={() => setStopType(s.v)}
+              style={{
+                flex: 1,
+                paddingVertical: 10,
+                borderRadius: 8,
+                backgroundColor: stopType === s.v ? theme.accent : theme.surfaceAlt,
+                alignItems: 'center',
+              }}>
+              <Text style={{ color: stopType === s.v ? '#fff' : theme.text, fontSize: 12 }}>
+                {s.label}
+              </Text>
+            </Pressable>
+          ))}
+        </Row>
+
         <View style={{ gap: 10, marginTop: 14 }}>
           <Input
             placeholder="Size (contracts)"
@@ -216,8 +293,19 @@ export default function TradeScreen() {
               onChangeText={setLimitPrice}
             />
           )}
+          {stopType !== 'none' && (
+            <Input
+              placeholder={stopType === 'take_profit_order' ? 'TP trigger price' : 'SL trigger price'}
+              keyboardType="numeric"
+              value={stopPrice}
+              onChangeText={setStopPrice}
+            />
+          )}
+          <Toggle on={reduceOnly} onPress={() => setReduceOnly((v) => !v)} label="Reduce only (exit)" />
           <Button
-            title={`Place ${side.toUpperCase()} order`}
+            title={`Place ${side.toUpperCase()} ${
+              stopType === 'take_profit_order' ? 'TP' : stopType === 'stop_loss_order' ? 'SL' : 'order'
+            }`}
             onPress={submit}
             loading={submitting}
             variant={side === 'buy' ? 'primary' : 'danger'}
@@ -262,6 +350,11 @@ export default function TradeScreen() {
                       }}>
                       {o.side?.toUpperCase()}
                     </Text>
+                    {o.stop_order_type ? (
+                      <Text style={{ color: theme.textMuted, fontSize: 11 }}>
+                        {o.stop_order_type === 'take_profit_order' ? 'TP' : 'SL'}
+                      </Text>
+                    ) : null}
                   </View>
                   <Button
                     title={cancellingId === o.id ? '…' : 'Cancel'}
