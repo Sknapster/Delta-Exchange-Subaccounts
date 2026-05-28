@@ -11,8 +11,11 @@ const trailingRoutes = require('./routes/trailing');
 const productRoutes = require('./routes/products');
 const historyRoutes = require('./routes/history');
 const deviceRoutes = require('./routes/devices');
+const leverageRoutes = require('./routes/leverage');
+const candleRoutes = require('./routes/candles');
 
 const fillDetector = require('./services/fillDetector');
+const userStream = require('./services/deltaUserStream');
 
 const app = express();
 app.use(cors());
@@ -29,6 +32,8 @@ app.use('/api/trailing', trailingRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/history', historyRoutes);
 app.use('/api/devices', deviceRoutes);
+app.use('/api/leverage', leverageRoutes);
+app.use('/api/candles', candleRoutes);
 
 // Generic error handler
 app.use((err, _req, res, _next) => {
@@ -39,5 +44,6 @@ app.use((err, _req, res, _next) => {
 const port = process.env.PORT || 4000;
 app.listen(port, () => {
   console.log(`Delta Tracker backend listening on :${port}`);
+  userStream.start();
   fillDetector.start();
 });

@@ -13,8 +13,20 @@ function credsFor(row) {
   };
 }
 
+function summarizeWallet(payload) {
+  if (!payload || payload._placeholder) {
+    return { balance: 0, available_balance: 0, position_margin: 0, order_margin: 0 };
+  }
+  const rows = payload.result || [];
+  return {
+    balance: rows.reduce((s, b) => s + Number(b.balance || 0), 0),
+    available_balance: rows.reduce((s, b) => s + Number(b.available_balance || 0), 0),
+    position_margin: rows.reduce((s, b) => s + Number(b.position_margin || 0), 0),
+    order_margin: rows.reduce((s, b) => s + Number(b.order_margin || 0), 0),
+  };
+}
+
 function summarizePositions(payload) {
-  // Delta returns { result: [...] }; placeholder mode returns _placeholder.
   if (!payload || payload._placeholder) {
     return { unrealized_pnl: 0, position_count: 0, positions: [], placeholder: true };
   }
@@ -26,11 +38,10 @@ function summarizePositions(payload) {
       size: p.size,
       entry_price: p.entry_price,
       unrealized_pnl: p.unrealized_pnl,
+      leverage: p.leverage,
+      margin: p.margin,
     }));
-  const unrealized = positions.reduce(
-    (sum, p) => sum + Number(p.unrealized_pnl || 0),
-    0
-  );
+  const unrealized = positions.reduce((s, p) => s + Number(p.unrealized_pnl || 0), 0);
   return { unrealized_pnl: unrealized, position_count: positions.length, positions };
 }
 
@@ -46,14 +57,15 @@ router.get('/', async (req, res, next) => {
         try {
           const [pos, wallet] = await Promise.all([getPositions(creds), getWallet(creds)]);
           const summary = summarizePositions(pos);
-          const balance = wallet?._placeholder
-            ? 0
-            : (wallet?.result || []).reduce((s, b) => s + Number(b.balance || 0), 0);
+          const w = summarizeWallet(wallet);
           return {
             account_id: a.id,
             label: a.label,
             configured: !!(a.api_key && a.api_secret_enc),
-            balance,
+            balance: w.balance,
+            available_balance: w.available_balance,
+            position_margin: w.position_margin,
+            order_margin: w.order_margin,
             ...summary,
           };
         } catch (e) {
@@ -62,6 +74,10 @@ router.get('/', async (req, res, next) => {
             label: a.label,
             configured: !!(a.api_key && a.api_secret_enc),
             error: e.message,
+            balance: 0,
+            available_balance: 0,
+            position_margin: 0,
+            order_margin: 0,
             unrealized_pnl: 0,
             position_count: 0,
             positions: [],
@@ -72,7 +88,15 @@ router.get('/', async (req, res, next) => {
 
     const total_unrealized = results.reduce((s, r) => s + (r.unrealized_pnl || 0), 0);
     const total_positions = results.reduce((s, r) => s + (r.position_count || 0), 0);
-    res.json({ accounts: results, total_unrealized, total_positions });
+    const total_balance = results.reduce((s, r) => s + (r.balance || 0), 0);
+    const total_available = results.reduce((s, r) => s + (r.available_balance || 0), 0);
+    res.json({
+      accounts: results,
+      total_unrealized,
+      total_positions,
+      total_balance,
+      total_available,
+    });
   } catch (e) {
     next(e);
   }

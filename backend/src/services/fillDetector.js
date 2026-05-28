@@ -3,7 +3,10 @@ const { decrypt } = require('../crypto');
 const { getOrder } = require('./delta');
 const { notifyUser } = require('./pushNotifications');
 
-const POLL_MS = Number(process.env.FILL_POLL_MS || 20000);
+// Slow safety-net poll. Real-time fills come from services/deltaUserStream.js
+// over the authenticated WebSocket; this loop only catches anything the WS
+// missed (e.g. while reconnecting).
+const POLL_MS = Number(process.env.FILL_POLL_MS || 60000);
 
 const TERMINAL_FILLED = new Set(['filled', 'closed']);
 const TERMINAL_DEAD = new Set(['cancelled', 'rejected', 'expired']);
@@ -22,7 +25,7 @@ async function checkOne(row) {
   let payload;
   try {
     payload = await getOrder(creds, row.delta_order_id);
-  } catch (e) {
+  } catch {
     db.prepare('UPDATE trailing_orders SET last_checked_at = ? WHERE id = ?').run(
       Date.now(),
       row.id
@@ -34,23 +37,25 @@ async function checkOne(row) {
   const state = String(order.state || '').toLowerCase();
 
   if (TERMINAL_FILLED.has(state)) {
+    const firedPrice = order.average_fill_price || null;
     db.prepare(
       `UPDATE trailing_orders
-          SET state = 'fired', fired_at = ?, last_checked_at = ?
+          SET state = 'fired', fired_at = ?, fired_price = ?, last_checked_at = ?
         WHERE id = ?`
-    ).run(Date.now(), Date.now(), row.id);
+    ).run(Date.now(), firedPrice ? String(firedPrice) : null, Date.now(), row.id);
 
     const symbol = row.product_symbol || `product #${row.product_id}`;
-    const fill = order.average_fill_price ? ` @ ${order.average_fill_price}` : '';
+    const px = firedPrice ? ` @ ${firedPrice}` : '';
     notifyUser(row.user_id, {
       title: 'Trailing stop fired',
-      body: `${symbol} closed${fill}`,
+      body: `${symbol} closed${px}`,
       data: {
         type: 'trailing_sl_fired',
         account_id: row.account_id,
         product_id: row.product_id,
         product_symbol: row.product_symbol,
         delta_order_id: row.delta_order_id,
+        fired_price: firedPrice,
       },
     }).catch((e) => console.error('notifyUser error', e.message));
     return;
@@ -78,7 +83,6 @@ async function tick() {
     const rows = db
       .prepare(`SELECT * FROM trailing_orders WHERE state = 'open' LIMIT 200`)
       .all();
-    // Run in parallel but cap concurrency loosely; small N expected.
     await Promise.all(rows.map((r) => checkOne(r).catch(() => {})));
   } catch (e) {
     console.error('fillDetector tick error:', e.message);
@@ -88,9 +92,8 @@ async function tick() {
 function start() {
   if (timer) return;
   timer = setInterval(tick, POLL_MS);
-  // Run once on boot so the loop is responsive without waiting POLL_MS first.
-  setTimeout(tick, 1500);
-  console.log(`Fill detector started (every ${POLL_MS}ms)`);
+  setTimeout(tick, 5000);
+  console.log(`Fill detector (safety-net poll) started, every ${POLL_MS}ms`);
 }
 
 function stop() {

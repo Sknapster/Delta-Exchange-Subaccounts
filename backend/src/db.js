@@ -50,6 +50,14 @@ db.exec(`
     FOREIGN KEY(account_id) REFERENCES accounts(id) ON DELETE CASCADE
   );
   CREATE INDEX IF NOT EXISTS idx_trailing_orders_state ON trailing_orders(state);
+  CREATE INDEX IF NOT EXISTS idx_trailing_orders_delta_id ON trailing_orders(delta_order_id);
 `);
+
+// Lightweight migration: add fired_price if it doesn't already exist.
+const cols = db.prepare(`PRAGMA table_info(trailing_orders)`).all();
+const hasFiredPrice = cols.some((c) => c.name === 'fired_price');
+if (!hasFiredPrice) {
+  db.exec(`ALTER TABLE trailing_orders ADD COLUMN fired_price TEXT`);
+}
 
 module.exports = db;
