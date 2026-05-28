@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Delta Tracker",
+    "slug": "delta-tracker",
+    "scheme": "deltatracker",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": ["remote-notification"]
+      }
+    },
+    "android": {
+      "package": "com.example.deltatracker"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#0A84FF"
+        }
+      ]
+    ],
+    "extra": {
+      "apiBaseUrl": "http://localhost:4000",
+      "deltaWsUrl": "wss://socket.india.delta.exchange"
+    }
+  }
+}

@@ -1,0 +1,96 @@
+const axios = require('axios');
+const crypto = require('crypto');
+
+const BASE = process.env.DELTA_BASE_URL || 'https://api.india.delta.exchange';
+
+/**
+ * Build HMAC-SHA256 signature for Delta Exchange.
+ * Signature payload: method + timestamp + path + queryString + body
+ */
+function sign({ method, path, query = '', body = '', timestamp, secret }) {
+  const message = method + timestamp + path + query + body;
+  return crypto.createHmac('sha256', secret).update(message).digest('hex');
+}
+
+async function deltaRequest({ apiKey, apiSecret, method, path, params, data, isPublic = false }) {
+  if (!isPublic && (!apiKey || !apiSecret)) {
+    // Placeholder mode: return a clearly-tagged stub so the UI can render.
+    return { _placeholder: true, path, method };
+  }
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const query = params ? '?' + new URLSearchParams(params).toString() : '';
+  const body = data ? JSON.stringify(data) : '';
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'User-Agent': 'delta-tracker/0.1',
+  };
+  if (!isPublic) {
+    headers['api-key'] = apiKey;
+    headers['signature'] = sign({ method, path, query, body, timestamp, secret: apiSecret });
+    headers['timestamp'] = timestamp;
+  }
+
+  const res = await axios({
+    method,
+    url: BASE + path + query,
+    data: data || undefined,
+    headers,
+    timeout: 15000,
+    validateStatus: () => true,
+  });
+  if (res.status >= 400) {
+    const err = new Error(res.data?.error?.code || res.data?.message || 'Delta API error');
+    err.status = res.status;
+    err.details = res.data;
+    throw err;
+  }
+  return res.data;
+}
+
+// Authenticated helpers
+const getPositions = (creds) =>
+  deltaRequest({ ...creds, method: 'GET', path: '/v2/positions/margined' });
+
+const getWallet = (creds) =>
+  deltaRequest({ ...creds, method: 'GET', path: '/v2/wallet/balances' });
+
+const placeOrder = (creds, body) =>
+  deltaRequest({ ...creds, method: 'POST', path: '/v2/orders', data: body });
+
+const cancelOrder = (creds, id, productId) =>
+  deltaRequest({
+    ...creds,
+    method: 'DELETE',
+    path: '/v2/orders',
+    data: { id, product_id: productId },
+  });
+
+const closePosition = (creds, body) =>
+  deltaRequest({ ...creds, method: 'POST', path: '/v2/positions/close_all', data: body });
+
+const getOrder = (creds, orderId) =>
+  deltaRequest({ ...creds, method: 'GET', path: `/v2/orders/${orderId}` });
+
+const getOrdersHistory = (creds, params) =>
+  deltaRequest({ ...creds, method: 'GET', path: '/v2/orders/history', params });
+
+const getWalletTransactions = (creds, params) =>
+  deltaRequest({ ...creds, method: 'GET', path: '/v2/wallet/transactions', params });
+
+// Public helpers (no API key needed)
+const getProductsPublic = () =>
+  deltaRequest({ method: 'GET', path: '/v2/products', isPublic: true });
+
+module.exports = {
+  deltaRequest,
+  getPositions,
+  getWallet,
+  placeOrder,
+  cancelOrder,
+  closePosition,
+  getOrder,
+  getOrdersHistory,
+  getWalletTransactions,
+  getProductsPublic,
+};
